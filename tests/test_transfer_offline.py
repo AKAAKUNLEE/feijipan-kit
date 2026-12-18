@@ -19,7 +19,7 @@ def uptoken(key: str = "disk/a.bin", bucket: str = "wpanstore") -> str:
     body = base64.urlsafe_b64encode(
         json.dumps({"scope": f"{bucket}:{key}", "deadline": 1800000000}).encode()
     ).decode()
-    return f"{body}:signature"
+    return f"testak:testsk:{body}"
 
 
 def ok(**kwargs: Any) -> httpx.Response:
@@ -149,12 +149,52 @@ def test_upload_results_fallback_to_name(client_factory, tmp_path: Path) -> None
     assert "回查" in result["note"]
 
 
+def test_upload_results_status_minus_one_falls_back(client_factory, tmp_path: Path) -> None:
+    """真实回执：status=-1 且 token 原样回显、无 fileId → 立刻回查且不泄露 token。"""
+    path = tmp_path / "a.bin"
+    path.write_bytes(b"w" * 2048)
+    token = uptoken()
+    result_calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path_ = request.url.path
+        if path_ == "/app/7n/getUpToken":
+            return ok(map={"upToken": token, "fileId": ""})
+        if request.url.host == "upload.test":
+            return httpx.Response(200, json={"key": "k"})
+        if path_ == "/ws/7n/results":
+            result_calls["n"] += 1
+            return ok(list=[{"status": -1, "token": token}])
+        if path_ == "/app/record/file/list":
+            return ok(totalPage=1, list=[{"fileId": "901", "fileName": "a.bin", "fileSize": 2}])
+        return httpx.Response(404, json={"code": 404})
+
+    client = client_factory(handler)
+    with Uploader(client, http=mock(handler)) as uploader:
+        result = uploader.upload(path)
+    assert result["file_id"] == "901"
+    assert result_calls["n"] == 1  # status=-1 直接回查，不空转
+    assert "status=-1" in result["note"]
+    assert token not in json.dumps(result, ensure_ascii=False)
+
+
 def test_upload_missing_local_file(client_factory, tmp_path: Path) -> None:
     client = client_factory(lambda r: ok())
     with Uploader(client, http=mock(lambda r: ok())) as uploader:
         with pytest.raises(FeijiError) as caught:
             uploader.upload(tmp_path / "nope.bin")
     assert caught.value.error_code == "FJP_FILE_MISSING"
+
+
+def test_upload_rejects_non_numeric_folder_id(client_factory, tmp_path: Path) -> None:
+    """服务端对非法 folderId 不报错而是落到根目录，所以本地必须拦住。"""
+    path = tmp_path / "a.bin"
+    path.write_bytes(b"x")
+    client = client_factory(lambda r: ok())
+    with Uploader(client, http=mock(lambda r: ok())) as uploader:
+        with pytest.raises(FeijiError) as caught:
+            uploader.upload(path, "/docs")
+    assert caught.value.error_code == "FJP_BAD_ARGUMENT"
 
 
 def test_upload_form_http_error(client_factory, tmp_path: Path) -> None:

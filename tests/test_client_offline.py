@@ -292,6 +292,14 @@ def test_get_up_token_normal_and_instant(client_factory) -> None:
     assert second["file_id"] == "999"
 
 
+def test_get_up_token_reads_top_level(client_factory) -> None:
+    # 真实响应：{"msg":"成功","code":200,"upToken":"ak:sk:policy"}，不在 map 里
+    client = client_factory(router({"/app/7n/getUpToken": lambda r: ok(upToken="ak:sk:policy")}))
+    ticket = client.get_up_token(file_name="a.bin", file_size_kb=3, md5="m")
+    assert ticket["up_token"] == "ak:sk:policy"
+    assert ticket["instant"] is False
+
+
 def test_download_url_redirect(client_factory) -> None:
     seen: list[httpx.Request] = []
 
@@ -310,6 +318,22 @@ def test_download_url_redirect(client_factory) -> None:
     assert len(params["auth"]) >= 32
 
 
+def test_download_url_omits_extra(client_factory) -> None:
+    # 实测：同一时间戳下只差 extra，带 extra=2 会被判「参数有误」（code -1）。
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(302, headers={"location": "https://cdn.test/f"})
+
+    client = client_factory(router({"/ws/file/redirect": handler}))
+    assert client.download_url("77") == "https://cdn.test/f"
+    params = seen[0].url.params
+    assert "extra" not in params
+    assert params["devType"] == "6"
+    assert params["appToken"] == "token-abcdef"
+
+
 def test_download_url_failure(client_factory) -> None:
     client = client_factory(router({"/ws/file/redirect": lambda r: httpx.Response(403, json={"msg": "无权限"})}))
     with pytest.raises(FeijiError) as caught:
@@ -321,6 +345,9 @@ def test_download_url_failure(client_factory) -> None:
 
 
 def tree_handler(request: httpx.Request) -> httpx.Response:
+    if "fileId" in request.url.params:
+        # 按 id 探测：服务端对目录回空列表（见 entry_by_id 注释）。
+        return ok(totalPage=1, list=[])
     folder = request.url.params["folderId"]
     listing = {
         "0": [
@@ -359,7 +386,38 @@ def test_resolve_folder_not_a_folder(tree_client: FeijiClient) -> None:
 def test_resolve_entry(tree_client: FeijiClient) -> None:
     assert tree_client.resolve_entry("/docs/2026")["id"] == "12"
     assert tree_client.resolve_entry("/root.txt")["id"] == "90"
-    assert tree_client.resolve_entry("id:5")["type"] == "unknown"
+    # id: 形态没有路径可查，目录只能靠「回空列表」推断
+    entry = tree_client.resolve_entry("id:5")
+    assert entry == {"id": "5", "name": "", "type": "folder"}
+
+
+def test_entry_by_id_file(client_factory) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.url.params["folderId"] == "0"
+        assert request.url.params["fileId"] == "71488892011"
+        return ok(totalPage=1, list=[{"fileId": "71488892011", "fileName": "uniq6.txt", "fileSize": 2048}])
+
+    client = client_factory(router({"/app/record/file/list": handler}))
+    entry = client.entry_by_id("71488892011")
+    assert entry["type"] == "file"
+    assert entry["name"] == "uniq6.txt"
+    assert entry["size_kb"] == 2048  # 服务端 fileSize 单位是 KB
+    assert len(seen) == 1
+
+
+def test_entry_by_id_folder(client_factory) -> None:
+    client = client_factory(router({"/app/record/file/list": lambda r: ok(totalPage=0, list=[])}))
+    entry = client.entry_by_id(" 2180414716 ")
+    assert entry == {"id": "2180414716", "name": "", "type": "folder"}
+
+
+def test_entry_by_id_requires_id(tree_client: FeijiClient) -> None:
+    with pytest.raises(FeijiError) as caught:
+        tree_client.entry_by_id("   ")
+    assert caught.value.error_code == "FJP_BAD_ARGUMENT"
 
 
 def test_resolve_entry_ambiguous(tree_client: FeijiClient) -> None:

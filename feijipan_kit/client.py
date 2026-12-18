@@ -449,14 +449,15 @@ class FeijiClient:
             mapping = mapping[0] if mapping and isinstance(mapping[0], dict) else {}
         if not isinstance(mapping, dict):
             mapping = {}
-        up_token = str(mapping.get("upToken") or "")
-        instant_id = str(mapping.get("fileId") or "")
+        # 实际响应把 upToken 直接放在顶层：{"msg":"成功","code":200,"upToken":"..."}
+        up_token = str(_first(data, "upToken", "up_token") or mapping.get("upToken") or "")
+        instant_id = str(_first(data, "fileId", "file_id") or mapping.get("fileId") or "")
         return {
             "up_token": up_token,
             "file_id": instant_id,
-            "key": str(mapping.get("key") or ""),
+            "key": str(_first(data, "key") or mapping.get("key") or ""),
             "instant": bool(instant_id) and up_token in ("-1", ""),
-            "raw": mapping,
+            "raw": mapping or data,
         }
 
     # ------------------------------------------------------------------ 路径解析
@@ -491,6 +492,30 @@ class FeijiClient:
             )
         return item["id"]
 
+    def entry_by_id(self, entry_id: str) -> dict[str, Any]:
+        """按 id 探测条目类型（``id:`` 形态没有路径可逐级查）。
+
+        实测 ``/app/record/file/list`` 支持 ``fileId`` 过滤且不要求 ``folderId``
+        命中父目录：命中文件时回一条记录（带 ``fileName``/``fileSize``），
+        目录则回空列表。文件名只有这条路径能拿到，所以顺带复用。
+        """
+        entry_id = str(entry_id or "").strip()
+        if not entry_id:
+            raise FeijiError(
+                "FJP_BAD_ARGUMENT",
+                "id: 后面缺少数字 id。",
+                error_code="FJP_BAD_ARGUMENT",
+            )
+        data = self._request(
+            "/app/record/file/list",
+            proved=True,
+            params={"folderId": "0", "fileId": entry_id, "page": 1, "limit": 1},
+        )
+        items = data.get("list") or []
+        if items and isinstance(items[0], dict):
+            return normalize_item(items[0])
+        return {"id": entry_id, "name": "", "type": TYPE_FOLDER}
+
     def resolve_entry(self, spec: str | int) -> dict[str, Any]:
         """把 ``/a/b.txt``、``id:xxx`` 或根目录下的名字解析成条目。"""
         text = str(spec or "").strip()
@@ -501,7 +526,7 @@ class FeijiClient:
                 error_code="FJP_BAD_ARGUMENT",
             )
         if text.startswith("id:"):
-            return {"id": text[3:].strip(), "name": "", "type": "unknown"}
+            return self.entry_by_id(text[3:].strip())
         if text.startswith("/"):
             segments = [s for s in text.split("/") if s]
             if not segments:
@@ -766,7 +791,10 @@ class FeijiClient:
                 "缺少 userId，无法生成下载参数：请重新运行 `feijipan login`。",
                 error_code="FJP_NO_USER_ID",
             )
+        # 网页端 downloadSingleDataBrowser() 的参数集：没有 extra。
+        # 实测带上 extra=2 会被服务端判「参数有误」（code -1），必须去掉。
         query = self._common_params()
+        query.pop("extra", None)
         query["appToken"] = self.token
         query["enable"] = "1"
         query.update(download_params(file_id, self.user_id))

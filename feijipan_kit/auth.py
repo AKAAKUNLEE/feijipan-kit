@@ -48,6 +48,15 @@ def _status(printer: Callable[[str], None] | None, text: str) -> None:
         printer(text)
 
 
+def resolve_channel(channel: str | None, cfg: Settings) -> str | None:
+    """决定用哪个浏览器通道：显式参数 > 配置 > playwright 自带 chromium。
+
+    CLI 的 ``--channel`` 默认值是空字符串，必须当作「未指定」处理，
+    否则会绕过 ``FJP_BROWSER_CHANNEL``（默认 ``msedge``）去启动未安装的内置 chromium。
+    """
+    return (channel or "").strip() or (cfg.browser_channel or "").strip() or None
+
+
 def _flatten(storage: dict[str, Any]) -> dict[str, str]:
     """把 localStorage/sessionStorage/cookie 拍平成 ``key -> value``。"""
     flat: dict[str, str] = {}
@@ -65,40 +74,74 @@ def _flatten(storage: dict[str, Any]) -> dict[str, str]:
     return flat
 
 
+_TOKEN_SET = {key.lower() for key in TOKEN_KEYS}
+_UUID_SET = {key.lower() for key in UUID_KEYS}
+
+
+def _walk_strings(node: Any, path: str = ""):
+    """递归遍历 JSON，产出 ``(点分路径, 字符串叶子)``。"""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from _walk_strings(value, f"{path}.{key}" if path else str(key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _walk_strings(value, f"{path}.{index}" if path else str(index))
+    elif isinstance(node, str):
+        yield path, node
+
+
 def _candidates(flat: dict[str, str]) -> list[tuple[str, str, str]]:
-    """返回 ``(来源, token, uuid)`` 候选列表，优先精确键名。"""
+    """返回 ``(来源, token, uuid)`` 候选列表。
+
+    网页端把整份登录态塞进一个 localStorage 键（``disk-pc-vuex``）里，
+    形如 ``{"common":{"appToken":"…"}}``，所以 JSON 值必须递归找 token，
+    只看顶层字段会一个候选都拿不到。
+    """
+    parsed_values: dict[str, list[tuple[str, str]]] = {}
+    for key, value in flat.items():
+        text = value.strip()
+        if not text.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        parsed_values[key] = list(_walk_strings(parsed))
+
     uuid = ""
     for key, value in flat.items():
-        short = key.split(".", 1)[-1]
-        if short.lower() in {k.lower() for k in UUID_KEYS} and value:
+        if key.split(".", 1)[-1].lower() in _UUID_SET and value:
             uuid = value
             break
+    if not uuid:
+        for leaves in parsed_values.values():
+            for path, leaf in leaves:
+                if path.split(".")[-1].lower() in _UUID_SET and leaf:
+                    uuid = leaf
+                    break
+            if uuid:
+                break
 
     found: list[tuple[str, str, str]] = []
     seen: set[str] = set()
-    for key, value in flat.items():
-        short = key.split(".", 1)[-1]
-        lower = short.lower()
-        exact = lower in {k.lower() for k in TOKEN_KEYS}
-        loose = "token" in lower
-        token = value.strip().strip('"')
-        # 有些前端把整份登录信息存成 JSON，如 {"appToken":"xxx"}，键名里没有 token
-        if token.startswith("{"):
-            try:
-                parsed = json.loads(token)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict):
-                token = str(
-                    parsed.get("appToken") or parsed.get("token") or parsed.get("accessToken") or ""
-                )
-        elif not (exact or loose):
-            continue
-        token = token.strip()
-        if not token or len(token) < 8 or token in seen:
-            continue
+
+    def add(source: str, raw: str) -> None:
+        token = raw.strip().strip('"')
+        if len(token) < 8 or token in seen:
+            return
         seen.add(token)
-        found.append((key, token, uuid))
+        found.append((source, token, uuid))
+
+    for key, value in flat.items():
+        if key in parsed_values:
+            for path, leaf in parsed_values[key]:
+                short = path.split(".")[-1].lower()
+                if short in _TOKEN_SET or "token" in short:
+                    add(key if "." not in path else f"{key}#{path}", leaf)
+            continue
+        short = key.split(".", 1)[-1].lower()
+        if short in _TOKEN_SET or "token" in short:
+            add(key, value)
     return found
 
 
@@ -141,7 +184,7 @@ def login(
             error_code="FJP_PLAYWRIGHT_MISSING",
         ) from exc
 
-    chosen = channel if channel is not None else cfg.browser_channel
+    chosen = resolve_channel(channel, cfg)
     _status(on_status, f"打开浏览器（{chosen or 'chromium'}），请在页面中完成登录……")
 
     with sync_playwright() as pw:
@@ -164,8 +207,9 @@ def login(
         if context is None:
             raise FeijiError(
                 "FJP_BROWSER_LAUNCH_FAILED",
-                "无法启动浏览器：请确认已安装 Edge/Chrome，或用 --channel chromium 并执行 "
-                f"`playwright install chromium`。详情：{'; '.join(errors)}",
+                f"无法启动浏览器。请安装 Microsoft Edge（推荐，`--channel msedge`）、本机 Chrome"
+                f"（`--channel chrome`），或执行 `playwright install chromium` 后用 "
+                f"`--channel chromium`。已尝试：{'; '.join(errors)}",
                 error_code="FJP_BROWSER_LAUNCH_FAILED",
             )
 
@@ -213,7 +257,14 @@ def login(
                 if time.time() - last_report > 20:
                     last_report = time.time()
                     _status(on_status, "尚未检测到登录态，请在浏览器中完成登录（关闭窗口即取消）……")
-                page.wait_for_timeout(2000)
+                try:
+                    page.wait_for_timeout(2000)
+                except Exception:  # noqa: BLE001 - 关窗口时 playwright 抛 TargetClosedError
+                    raise FeijiError(
+                        "FJP_LOGIN_CANCELLED",
+                        "浏览器窗口已关闭，登录未完成。",
+                        error_code="FJP_LOGIN_CANCELLED",
+                    ) from None
         finally:
             try:
                 context.close()
@@ -272,9 +323,10 @@ def discover(
 
     _status(on_status, "打开浏览器并记录接口请求，请操作一会儿（登录 / 列表 / 上传 / 分享）……")
     storage_dump: dict[str, Any] = {}
+    chosen = resolve_channel(channel, cfg)
     with sync_playwright() as pw:
         context = None
-        for candidate in [channel or cfg.browser_channel, None]:
+        for candidate in [chosen, None]:
             try:
                 kwargs: dict[str, Any] = {
                     "user_data_dir": str(cfg.profile_dir),

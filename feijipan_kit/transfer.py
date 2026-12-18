@@ -52,9 +52,10 @@ def md5_of_file(path: Path) -> tuple[str, int]:
 
 
 def parse_up_token(token: str) -> dict[str, Any]:
-    """解析七牛 upToken（``base64url(json):sign``），拿到 bucket 与 key。"""
+    """解析七牛 upToken（``accessKey:sign:base64url(json)``），拿到 bucket 与 key。"""
     info: dict[str, Any] = {"bucket": "", "key": "", "deadline": 0}
-    body = token.split(":", 1)[0]
+    # 真实 token 是三段式（ak:sk:policy），policy 在最后一段
+    body = token.split(":")[-1]
     padding = "=" * (-len(body) % 4)
     try:
         raw = base64.urlsafe_b64decode(body + padding)
@@ -133,6 +134,14 @@ class Uploader:
                 f"本地文件不存在：{path}",
                 error_code="FJP_FILE_MISSING",
             )
+        # 实测：folderId 传非法值时服务端不报错，文件会静默落到根目录。
+        folder_id = str(folder_id).strip()
+        if not folder_id.isdigit():
+            raise FeijiError(
+                "FJP_BAD_ARGUMENT",
+                f"folder_id 必须是数字 id，收到 {folder_id!r}：请先用路径（如 --to /docs）解析出 id。",
+                error_code="FJP_BAD_ARGUMENT",
+            )
         self.client._ensure_writable()
         file_name = name or path.name
         md5, size = md5_of_file(path)
@@ -170,7 +179,9 @@ class Uploader:
             self._multipart_upload(up_token, key, file_name, path, size, progress)
             mode = "multipart"
 
-        result = self._wait_result(up_token, folder_id=folder_id, file_name=file_name)
+        result = self._wait_result(
+            up_token, folder_id=folder_id, file_name=file_name, size_bytes=size
+        )
         result.update(
             {"name": file_name, "size": size, "md5": md5, "folder_id": str(folder_id), "mode": mode}
         )
@@ -274,9 +285,21 @@ class Uploader:
     # ------------------------------------------------------------------ 回执
 
     def _wait_result(
-        self, up_token: str, *, folder_id: str | int, file_name: str, attempts: int = 20
+        self,
+        up_token: str,
+        *,
+        folder_id: str | int,
+        file_name: str,
+        size_bytes: int = 0,
+        attempts: int = 20,
     ) -> dict[str, Any]:
-        """轮询 ``/ws/7n/results``；确认失败时退化为按文件名回查。"""
+        """轮询 ``/ws/7n/results``；确认失败时退化为按文件名回查。
+
+        实测（2026-12-18）：真实上传成功后该接口仍回 ``status: -1`` 且没有
+        ``fileId``，``list[0].token`` 原样回显请求里的 token——它是旧客户端
+        用的回执接口，网页端本身并不轮询它。因此这里只把 ``status == 1/200``
+        当作硬确认，其余情况立刻走「按文件名回查」，避免每次上传白等。
+        """
         _, signed_ts = sign_timestamp()
         last: Any = None
         for index in range(attempts):
@@ -301,9 +324,10 @@ class Uploader:
                         first.get("fileId") or first.get("id") or first.get("file_id") or ""
                     )
                     if file_id:
-                        return {"file_id": file_id, "raw": first}
+                        return {"file_id": file_id, "receipt": {"status": status}}
                 if status not in ("0", "", "None"):
-                    last = first
+                    # 只留状态码：回执里的 token 是上传凭证，不该进日志/输出。
+                    last = {"status": status}
                     break
             if index < attempts - 1:
                 time.sleep(0.6)
@@ -311,8 +335,16 @@ class Uploader:
         found = self.client.find(file_name, folder_id)
         files = [item for item in found if item["type"] == "file" and item["name"] == file_name]
         if files:
-            newest = max(files, key=lambda item: str(item.get("updated") or ""))
-            return {"file_id": newest["id"], "raw": last, "note": "回执未确认，已按文件名回查"}
+            # 同名文件可能不止一个（重复上传/秒传），先按大小收窄，再取最新。
+            size_kb = max(1, -(-size_bytes // 1024)) if size_bytes else 0
+            same_size = [item for item in files if size_kb and item.get("size_kb") == size_kb]
+            newest = max(same_size or files, key=lambda item: str(item.get("updated") or ""))
+            status = last.get("status") if isinstance(last, dict) else None
+            return {
+                "file_id": newest["id"],
+                "raw": last,
+                "note": f"回执未确认（status={status if status is not None else '-'}），已按文件名+大小回查",
+            }
         raise FeijiError(
             "FJP_UPLOAD_UNCONFIRMED",
             f"上传已提交但服务端未确认入库：{file_name}。请稍后在网页端或 `feijipan ls` 复查。",

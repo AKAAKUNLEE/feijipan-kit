@@ -46,7 +46,10 @@
 - 文件 ≤ 4MB 走七牛表单上传，> 4MB 走分片（4MB/片，5 并发）。分片失败会明确指出第几片。
 - `mode: "instant"` 表示服务端已有同 md5 文件，没有真正传输，属正常。
 - `upToken` 里的 `scope` 决定对象名；拿不到时按 `disk/年/月/日/账号/时间戳_大小_文件名` 兜底。
-- 上传完成必须等 `/ws/7n/results` 的 `status == 1`；拿不到回执会自动按文件名回查一次。
+- 上传完成要等 `/ws/7n/results` 的 `status == 1/200`；实测真实上传成功后它也常回 `status: -1` 且不带 `fileId`，
+  所以拿不到硬确认就立刻按文件名+大小回查一次，输出里的 `note` 会写「回执未确认（status=-1）」。
+- `folderId` 传非法值服务端**不报错**，文件会静默落到根目录。因此本地要求 `folderId` 是数字 id：
+  `--folder-id` 收到路径或 `id:xxx` 会先解析，库层遇到非数字直接抛 `FJP_BAD_ARGUMENT`。
 
 ## 四、分享相关
 
@@ -80,4 +83,7 @@ feijipan discover --timeout 120
 - 列表接口 `fileSize` 单位是 **KB**；`ls --json` 的 `size` 已是字节，`size_kb` 是原值。
 - 公共 query 固定：`uuid/devCode/devType=6/devModel=chrome/devVersion=131/appVersion=/extra=2`，
   `timestamp` 是 `AES-128-ECB(ms)` 的 hex；`/app/*` 另加 `appToken`。
+- **下载接口是例外：参数集里没有 `extra`**。带上 `extra=2` 会被判「参数有误」（`code -1`），`download_url()` 已剔除。
+- `id:xxx` 没有路径可逐级查，用 `/app/record/file/list?folderId=0&fileId=<id>&page=1&limit=1` 探测类型：
+  命中文件回一条带 `fileName` 的记录，目录回空列表（顺带拿到文件名，下载才不会丢扩展名）。
 - 下载直链：`downloadId = AES("<fileId>|<userId>")`、`auth = AES("<fileId>|<ms>")`，都是 hex。

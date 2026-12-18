@@ -45,7 +45,8 @@ async def _run(work: Callable[[], Any]) -> str:
 
 def _folder_of(client: FeijiClient, path: str, folder_id: str) -> str:
     if folder_id:
-        return str(folder_id)
+        # 非法 folderId 服务端不会报错，文件会静默落到根目录，所以这里先解析成 id。
+        return client.resolve_folder(str(folder_id))
     return client.resolve_folder(path or "0")
 
 

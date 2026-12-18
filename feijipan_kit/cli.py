@@ -222,7 +222,8 @@ def cmd_upload(args: argparse.Namespace) -> int:
     client = FeijiClient()
     try:
         if args.folder_id:
-            folder_id = str(args.folder_id)
+            # 允许 --folder-id 收到路径或 id:xxx：非法 folderId 会被服务端静默落到根目录。
+            folder_id = client.resolve_folder(str(args.folder_id))
         elif args.mkdir:
             folder_id = client.mkdir_p(args.to)["id"]
         else:
@@ -381,19 +382,24 @@ def build_parser() -> argparse.ArgumentParser:
         description="小飞机网盘（feijipan.com）命令行工具：上传/下载/列表/删除/重命名/分享",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     parser.add_argument("--version", action="version", version=f"feijipan-kit {__version__}")
     parser.add_argument("--json", dest="json_top", action="store_true", help="以 JSON 输出（默认人类可读）")
     sub = parser.add_subparsers(dest="command", metavar="命令")
 
     def add(name: str, help_text: str) -> argparse.ArgumentParser:
-        item = sub.add_parser(name, help=help_text, description=help_text)
+        item = sub.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
         item.add_argument("--json", action="store_true", help="以 JSON 输出")
         return item
 
     p = add("login", "打开浏览器登录并自动保存 token")
     p.add_argument("--timeout", type=float, default=300.0, help="等待登录的秒数，默认 300")
-    p.add_argument("--channel", default="", help="浏览器通道：msedge / chrome，留空用配置")
+    p.add_argument(
+        "--channel",
+        default="",
+        help="浏览器通道：msedge / chrome / chromium，留空用 FJP_BROWSER_CHANNEL（默认 msedge）",
+    )
     p.add_argument("--headless", action="store_true", help="无头模式（无法人工登录，仅供调试）")
     p.set_defaults(func=cmd_login)
 

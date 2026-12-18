@@ -138,25 +138,46 @@ def test_rm_requires_confirmation(monkeypatch, capsys) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         called.append(request.url.path)
+        if request.url.path == "/app/record/file/list":
+            return ok(totalPage=1, list=[{"fileId": "5", "fileName": "a.txt", "fileSize": 10}])
         return ok()
 
     install(monkeypatch, handler)
     assert cli.main(["rm", "id:5", "--json"]) == cli.EXIT_CONFIRM
     payload = json.loads(capsys.readouterr().out)
     assert payload["dry_run"] is True
-    assert called == []
+    assert payload["would_delete_files"] == ["5"]
+    # 预演只做类型探测，不落删除请求
+    assert called == ["/app/record/file/list"]
 
 
 def test_rm_with_yes(monkeypatch) -> None:
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/app/record/file/list":
+            return ok(totalPage=1, list=[{"fileId": "5", "fileName": "a.txt", "fileSize": 10}])
         bodies.append(json.loads(request.content))
         return ok()
 
     install(monkeypatch, handler)
     assert cli.main(["rm", "id:5", "--yes"]) == cli.EXIT_OK
     assert bodies == [{"fileIds": "5", "folderIds": "", "status": 0}]
+
+
+def test_rm_folder_by_id(monkeypatch) -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/app/record/file/list":
+            # 目录在按 id 探测时回空列表
+            return ok(totalPage=0, list=[])
+        bodies.append(json.loads(request.content))
+        return ok()
+
+    install(monkeypatch, handler)
+    assert cli.main(["rm", "id:2180414716", "--yes"]) == cli.EXIT_OK
+    assert bodies == [{"fileIds": "", "folderIds": "2180414716", "status": 0}]
 
 
 def test_share_prints_url(monkeypatch, capsys) -> None:
@@ -186,6 +207,44 @@ def test_upload_with_folder_id_skips_path_lookup(monkeypatch, tmp_path) -> None:
 
     install(monkeypatch, handler)
     assert cli.main(["upload", str(local), "--folder-id", "7", "--json"]) == cli.EXIT_OK
+
+
+def test_upload_folder_id_accepts_path(monkeypatch, capsys, tmp_path) -> None:
+    """--folder-id 收到路径时先解析成数字 id：非法 folderId 会被服务端静默落到根目录。"""
+    local = tmp_path / "a.bin"
+    local.write_bytes(b"abc")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/app/record/file/list":
+            assert request.url.params["folderId"] == "0"
+            return ok(totalPage=1, list=[{"fileType": 2, "folderId": "77", "folderName": "docs"}])
+        if request.url.path == "/app/7n/getUpToken":
+            return ok(map={"upToken": "-1", "fileId": "900"})
+        return ok()
+
+    install(monkeypatch, handler)
+    assert cli.main(["upload", str(local), "--folder-id", "/docs", "--json"]) == cli.EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["folder_id"] == "77"
+
+
+def test_upload_rejects_bad_folder_id(monkeypatch, tmp_path) -> None:
+    local = tmp_path / "a.bin"
+    local.write_bytes(b"abc")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"code": 404})
+
+    install(monkeypatch, handler)
+    assert cli.main(["upload", str(local), "--folder-id", "nope", "--json"]) == cli.EXIT_NOT_FOUND
+
+
+def test_parser_rejects_abbreviated_flag(monkeypatch) -> None:
+    # 以前 `--folder` 会被前缀匹配成 --folder-id，把路径当 id 静默传到根目录。
+    install(monkeypatch, lambda r: ok())
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["upload", "x.bin", "--folder", "/docs"])
+    assert caught.value.code == 2
 
 
 def test_parser_help_lists_all_commands() -> None:
