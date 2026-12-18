@@ -460,7 +460,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _relax_stdio() -> None:
+    """把 stdout/stderr 调到 UTF-8 + 容错。
+
+    Windows 上管道默认是 cp936/cp1252，输出中文帮助或中文错误会直接
+    ``UnicodeEncodeError`` 崩溃（CI 的 windows runner 即如此）；控制台输出走
+    ``WriteConsoleW``，不受 encoding 影响，所以统一设 UTF-8 对两边都安全。
+    非标准流（如测试的 capture 对象）没有 ``reconfigure``，忽略即可。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):  # pragma: no cover - 流已关闭
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _relax_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):

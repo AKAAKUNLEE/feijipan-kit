@@ -40,6 +40,29 @@ def test_version_flag() -> None:
     assert caught.value.code == 0
 
 
+def test_relax_stdio_sets_utf8(monkeypatch) -> None:
+    """Windows 管道默认 GBK/cp1252，必须显式切到 UTF-8 才能输出中文。"""
+    seen: list[dict[str, Any]] = []
+
+    class Fake:
+        def reconfigure(self, **kwargs: Any) -> None:
+            seen.append(kwargs)
+
+    monkeypatch.setattr(cli.sys, "stdout", Fake())
+    monkeypatch.setattr(cli.sys, "stderr", Fake())
+    cli._relax_stdio()
+    assert seen == [{"encoding": "utf-8", "errors": "replace"}] * 2
+
+
+def test_relax_stdio_tolerates_plain_stream(monkeypatch) -> None:
+    class Plain:
+        pass
+
+    monkeypatch.setattr(cli.sys, "stdout", Plain())
+    monkeypatch.setattr(cli.sys, "stderr", Plain())
+    cli._relax_stdio()  # 不应抛异常
+
+
 def test_status_not_logged_in(capsys) -> None:
     assert cli.main(["status", "--json"]) == cli.EXIT_OK
     payload = json.loads(capsys.readouterr().out)

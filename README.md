@@ -29,7 +29,7 @@
 - ✅ 重命名、移动、删除（回收站）、创建分享链接
 - ✅ 容量查询、只读模式、统一错误码、`--json` 输出
 - ✅ MCP stdio server，所有工具返回结构化 JSON
-- ✅ 离线测试 68 项（协议向量、翻页、错误映射、分片、CLI、stdio 冒烟）
+- ✅ 离线测试 70 项（协议向量、翻页、错误映射、分片、CLI、stdio 冒烟）
 
 ## 环境要求
 
@@ -180,7 +180,7 @@ feijipan-kit/
 │  ├─ server.py      FastMCP，13 个 fjp_* 工具
 │  └─ cli.py         argparse 子命令 + 退出码
 ├─ skills/feijipan/  SKILL.md + references/troubleshooting.md
-├─ tests/            68 项离线测试（MockTransport，零网络）
+├─ tests/            70 项离线测试（MockTransport，零网络）
 ├─ docs/             usage / mcp / protocol
 ├─ npm/              npx 薄封装
 └─ .github/workflows ci.yml + release.yml
@@ -202,12 +202,13 @@ feijipan-kit/
 
 ```bash
 pip install -e ".[browser,dev]"
-pytest -q            # 68 passed，约 4 秒，全部离线
+pytest -q            # 70 passed，约 3 秒，全部离线
 ```
 
 测试覆盖：AES 已知向量（用 openssl 独立核对）、翻页与单位换算、错误映射、token 失效重登、
 网络重试、请求体、路径解析与歧义、上传三种模式（秒传/表单/分片）、回执兜底、直链下载、
-CLI 退出码与确认保护、MCP stdio `initialize` + `tools/list`（同时校验 stdout 只有 JSON-RPC）。
+CLI 退出码与确认保护、非 UTF-8 管道下的中文输出、MCP stdio `initialize` + `tools/list`
+（同时校验 stdout 只有 JSON-RPC）。
 
 ## 已知限制
 
