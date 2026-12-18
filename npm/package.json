@@ -1,6 +1,6 @@
 {
   "name": "feijipan-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "小飞机网盘（feijipan.com）CLI / MCP Server 的 npx 薄封装",
   "keywords": [
     "feijipan",

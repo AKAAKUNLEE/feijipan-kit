@@ -50,10 +50,10 @@
 
 ```bash
 # 1) 只装 CLI + MCP
-pip install https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.0/feijipan_kit-0.1.0-py3-none-any.whl
+pip install https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.1/feijipan_kit-0.1.1-py3-none-any.whl
 
 # 2) 需要浏览器登录，再装 playwright 与浏览器通道
-pip install "feijipan-kit[browser] @ https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.0/feijipan_kit-0.1.0-py3-none-any.whl"
+pip install "feijipan-kit[browser] @ https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.1/feijipan_kit-0.1.1-py3-none-any.whl"
 playwright install msedge      # 已有 Edge 可跳过；Linux 无桌面用 chromium
 
 # 3) 源码方式（开发）
@@ -205,7 +205,7 @@ feijipan-kit/
 
 ```bash
 pip install -e ".[browser,dev]"
-pytest -q            # 70 passed，约 3 秒，全部离线
+pytest -q            # 86 passed，约 4 秒，全部离线
 ```
 
 测试覆盖：AES 已知向量（用 openssl 独立核对）、翻页与单位换算、错误映射、token 失效重登、
@@ -218,7 +218,7 @@ CLI 退出码与确认保护、非 UTF-8 管道下的中文输出、MCP stdio `i
 打标签即触发 `.github/workflows/release.yml`：
 
 ```bash
-git tag -a v0.1.0 -m "feijipan-kit 0.1.0" && git push origin v0.1.0
+git tag -a v0.1.1 -m "feijipan-kit 0.1.1" && git push origin v0.1.1
 ```
 
 流水线会先跑测试，然后产出 sdist + wheel、三平台 PyInstaller 单文件
