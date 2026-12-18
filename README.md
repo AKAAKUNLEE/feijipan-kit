@@ -46,12 +46,14 @@
 
 ## 安装
 
+> 尚未发布到 PyPI，直接装 GitHub Release 里的 wheel（或用下面的源码方式）。
+
 ```bash
 # 1) 只装 CLI + MCP
-pip install feijipan-kit
+pip install https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.0/feijipan_kit-0.1.0-py3-none-any.whl
 
 # 2) 需要浏览器登录，再装 playwright 与浏览器通道
-pip install "feijipan-kit[browser]"
+pip install "feijipan-kit[browser] @ https://github.com/AKAAKUNLEE/feijipan-kit/releases/download/v0.1.0/feijipan_kit-0.1.0-py3-none-any.whl"
 playwright install msedge      # 已有 Edge 可跳过；Linux 无桌面用 chromium
 
 # 3) 源码方式（开发）
@@ -64,7 +66,8 @@ cd feijipan-kit && pip install -e ".[browser,dev]"
 - **单文件可执行**：从 [Releases](https://github.com/AKAAKUNLEE/feijipan-kit/releases) 下载
   `feijipan-<os>-<arch>`（PyInstaller onefile），放进 PATH 即可当 `feijipan` 用。
   二进制里**不含 playwright**，`login` 仍需 pip 安装版；其余命令与 `serve` 都可用。
-- **npm 薄封装**：`npx feijipan-kit ls`，优先调用 `FEIJIPAN_EXE`，其次 PATH 里的 `feijipan`，
+- **npm 薄封装**：`node npm/bin/feijipan-kit.js ls`（npm 包尚未发布；仓库里配置 `NPM_TOKEN`
+  后流水线会自动发布）。优先调用 `FEIJIPAN_EXE`，其次 PATH 里的 `feijipan`，
   最后回退到 `python -m feijipan_kit`（需要本机 Python）。
 
 ## 快速开始

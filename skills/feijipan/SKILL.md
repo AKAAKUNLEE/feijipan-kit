@@ -11,7 +11,7 @@ description: 操作小飞机网盘（feijipan.com）：上传、下载、列目�
 
 | 形态 | 入口 | 说明 |
 | --- | --- | --- |
-| CLI | `feijipan <命令>` | `pip install feijipan-kit` 后可用；等价 `python -m feijipan_kit` |
+| CLI | `feijipan <命令>` | 装好 `feijipan-kit`（Release wheel 或源码）后可用；等价 `python -m feijipan_kit` |
 | MCP | server 名 `feijipan-mcp`，工具 `fjp_*` | 已注册进 MCP 客户端时直接用工具，不必拼命令 |
 | Python | `import feijipan_kit` | 需要嵌到自己脚本里时用 `FeijiClient` / `Uploader` |
 
