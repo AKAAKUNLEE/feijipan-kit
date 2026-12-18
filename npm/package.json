@@ -1,0 +1,32 @@
+{
+  "name": "feijipan-kit",
+  "version": "0.1.0",
+  "description": "小飞机网盘（feijipan.com）CLI / MCP Server 的 npx 薄封装",
+  "keywords": [
+    "feijipan",
+    "netdisk",
+    "cloud-storage",
+    "cli",
+    "mcp"
+  ],
+  "homepage": "https://github.com/AKAAKUNLEE/feijipan-kit",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AKAAKUNLEE/feijipan-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AKAAKUNLEE/feijipan-kit/issues"
+  },
+  "license": "MIT",
+  "author": "AKAAKUNLEE",
+  "bin": {
+    "feijipan": "bin/feijipan-kit.js",
+    "feijipan-kit": "bin/feijipan-kit.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=16"
+  }
+}

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "skills/**"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: py${{ matrix.python }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e . pytest
+
+      - name: Compile
+        run: python -m compileall -q feijipan_kit tests
+
+      - name: Test (offline, no network)
+        run: python -m pytest -q
+
+      - name: CLI smoke
+        run: |
+          python -m feijipan_kit --version
+          python -m feijipan_kit --help
+
+      - name: MCP tools registered
+        run: |
+          python -c "import asyncio; from feijipan_kit import server; t = asyncio.run(server.mcp.list_tools()); print(len(t), 'tools'); assert len(t) == 13"
+
+      - name: npm wrapper
+        run: |
+          node --check npm/bin/feijipan-kit.js
+          node npm/bin/feijipan-kit.js --version

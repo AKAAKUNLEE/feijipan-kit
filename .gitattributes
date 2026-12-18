@@ -1,0 +1,12 @@
+# 统一换行：源码与脚本一律 LF（npm bin 的 shebang 带 CR 会在 Linux/macOS 上失效）
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 二进制
+*.exe binary
+*.png binary
+*.jpg binary
+*.ico binary

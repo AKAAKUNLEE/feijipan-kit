@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dist:
+    name: sdist + wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Test before building
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e . pytest
+          python -m pytest -q
+
+      - name: Build
+        run: |
+          python -m pip install -U build twine
+          python -m build
+          python -m twine check dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  binary:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: feijipan-linux-x64
+          - os: windows-latest
+            asset: feijipan-windows-x64
+          - os: macos-latest
+            asset: feijipan-macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Build onefile
+        shell: bash
+        run: |
+          python -m pip install -U pip pyinstaller
+          python -m pip install .
+          pyinstaller --onefile --clean --noconfirm --name feijipan --collect-submodules mcp --copy-metadata mcp scripts/pyinstaller_entry.py
+
+      - name: Rename asset
+        shell: bash
+        run: |
+          if [ -f dist/feijipan.exe ]; then
+            src=dist/feijipan.exe
+          else
+            src=dist/feijipan
+          fi
+          mkdir -p out
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            cp "$src" "out/${{ matrix.asset }}.exe"
+          else
+            cp "$src" "out/${{ matrix.asset }}"
+            chmod +x "out/${{ matrix.asset }}"
+          fi
+          ls -l out
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            "./out/${{ matrix.asset }}.exe" --version
+          else
+            "./out/${{ matrix.asset }}" --version
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: [dist, binary]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Flatten artifacts
+        run: |
+          mkdir -p files
+          find artifacts -type f -exec cp {} files/ \;
+          ls -l files
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: files/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  npm:
+    name: npm publish
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Sync version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          npm --prefix npm version "$VERSION" --no-git-tag-version --allow-same-version
+          node -e "console.log('publishing', require('./npm/package.json').version)"
+
+      - name: Publish
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        run: npm publish ./npm --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Skip notice
+        if: ${{ secrets.NPM_TOKEN == '' }}
+        run: echo "未配置 NPM_TOKEN，跳过 npm 发布（wheel/二进制已发布到 GitHub Release）。"
