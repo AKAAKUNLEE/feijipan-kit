@@ -127,6 +127,9 @@ jobs:
     name: npm publish
     needs: release
     runs-on: ubuntu-latest
+    env:
+      # secrets 不能直接出现在 if 里，先落到 env 再判断
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -142,11 +145,11 @@ jobs:
           node -e "console.log('publishing', require('./npm/package.json').version)"
 
       - name: Publish
-        if: ${{ secrets.NPM_TOKEN != '' }}
+        if: env.NPM_TOKEN != ''
         run: npm publish ./npm --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Skip notice
-        if: ${{ secrets.NPM_TOKEN == '' }}
+        if: env.NPM_TOKEN == ''
         run: echo "未配置 NPM_TOKEN，跳过 npm 发布（wheel/二进制已发布到 GitHub Release）。"
