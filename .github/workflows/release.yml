@@ -67,8 +67,9 @@ jobs:
         shell: bash
         run: |
           python -m pip install -U pip pyinstaller
-          python -m pip install .
-          pyinstaller --onefile --clean --noconfirm --name feijipan --collect-submodules mcp --copy-metadata mcp scripts/pyinstaller_entry.py
+          # mcp[cli] 带上 typer：--collect-submodules mcp 会遍历到 mcp.cli
+          python -m pip install . "mcp[cli]"
+          pyinstaller --onefile --clean --noconfirm --name feijipan --paths . --collect-submodules mcp --copy-metadata mcp scripts/pyinstaller_entry.py
 
       - name: Rename asset
         shell: bash

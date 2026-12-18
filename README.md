@@ -210,6 +210,18 @@ pytest -q            # 70 passed，约 3 秒，全部离线
 CLI 退出码与确认保护、非 UTF-8 管道下的中文输出、MCP stdio `initialize` + `tools/list`
 （同时校验 stdout 只有 JSON-RPC）。
 
+## 发布
+
+打标签即触发 `.github/workflows/release.yml`：
+
+```bash
+git tag -a v0.1.0 -m "feijipan-kit 0.1.0" && git push origin v0.1.0
+```
+
+流水线会先跑测试，然后产出 sdist + wheel、三平台 PyInstaller 单文件
+（`feijipan-linux-x64` / `feijipan-windows-x64.exe` / `feijipan-macos-arm64`），
+创建 GitHub Release；`npm publish` 需要仓库 secret `NPM_TOKEN`，未配置则自动跳过。
+
 ## 已知限制
 
 - **分享链接字段**：`/app/share/url` 各版本返回不同，链接是递归挖出来的；挖不到时用

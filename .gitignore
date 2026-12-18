@@ -16,6 +16,7 @@ venv/
 .ruff_cache/
 
 # 打包产物
+*.spec
 *.spec.bak
 *.exe
 *.whl
