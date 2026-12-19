@@ -1,4 +1,4 @@
-"""MCP Server：把 CLI 能力暴露成 12 个工具。
+"""MCP Server：把 CLI 能力暴露成 13 个工具。
 
 约定：
 
@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from mcp.server.fastmcp import FastMCP
 
+from . import __version__
 from .client import TYPE_FILE, TYPE_FOLDER, FeijiClient
 from .config import clear_auth
 from .errors import FeijiError
@@ -29,6 +30,8 @@ mcp = FastMCP(
         "路径用 /a/b 形式，或 id:xxx 指定 id。删除必须先 confirm=true。"
     ),
 )
+# FastMCP 没有 version 参数，不设的话 initialize 会报 mcp 库自己的版本（如 1.30.0）。
+mcp._mcp_server.version = __version__
 
 
 def _json(data: Any) -> str:
